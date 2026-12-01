@@ -12,3 +12,17 @@ This repository holds the **static Round 1 frontend mockup and documentation onl
 
 Run locally: open `index.html`, or `python3 -m http.server` in this folder.
 Design notes: `docs/`.
+
+## Category and SDG
+- Aethermind 2026 category: **2.5 Industry and Enterprise Automation**
+- UN SDG: **Target 7.2**, increase the share of renewable energy
+
+## AI tools and outside resources used (rule 7.2)
+- **Claude (Anthropic)**, via Claude Code, helped write the frontend code, the design specs and the pitch deck.
+- **Leaflet 1.9.4** (BSD-2), map library loaded from cdnjs.
+- **Esri World Imagery** satellite tiles.
+- **Google Fonts**: Archivo, Public Sans, IBM Plex Mono, Noto Sans Bengali.
+- No AI-generated images or videos are used in this repository.
+
+## License
+MIT — see [LICENSE](LICENSE).
