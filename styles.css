@@ -1038,12 +1038,18 @@ input[type="range"] { width: 100%; accent-color: var(--sun); margin: 0; min-heig
 
   /* Floating assistant button, square, above the tab bar */
   .ask-fab {
-    display: flex; align-items: center; justify-content: center;
+    display: flex; align-items: center; gap: 8px;
     position: fixed; right: 16px; bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 12px);
-    z-index: 46; width: 48px; height: 48px; padding: 0;
-    background: var(--sheet); border: 1px solid var(--line); border-radius: 0; cursor: pointer;
+    z-index: 46; height: 44px; padding: 0 14px 0 12px;
+    background: var(--sun); color: #0B1626; border: 1px solid #0B1626; border-radius: 0; cursor: pointer;
+    font-family: "IBM Plex Mono", monospace; font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase;
+    box-shadow: 3px 3px 0 var(--line);
+    animation: askIn .35s cubic-bezier(.2,.7,.2,1) both;
   }
-  .ask-fab svg { width: 22px; height: 22px; display: block; fill: none; stroke: var(--sun); stroke-width: 1.6; stroke-linecap: square; }
+  .ask-fab:active { transform: translate(2px,2px); box-shadow: 1px 1px 0 var(--line); }
+  .ask-fab svg { width: 18px; height: 18px; display: block; fill: none; stroke: #0B1626; stroke-width: 1.8; stroke-linecap: square; }
+  @keyframes askIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+  @media (prefers-reduced-motion: reduce) { .ask-fab { animation: none; } }
 
   /* Assistant: full-height bottom sheet with a grip and the safe area */
   .ask {
