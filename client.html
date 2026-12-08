@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#070D18">
+  <title>Your Solar Plan — Azimuth AI</title>
+  <meta name="description" content="Your rooftop solar plan in 3D, with energy, savings and payback explained.">
+  <script>
+    try { if (localStorage.getItem('azimuth-theme') === 'light') { document.documentElement.setAttribute('data-theme', 'light'); } } catch (e) {}
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&family=Public+Sans:wght@400;600&family=IBM+Plex+Mono:wght@400;500&family=Noto+Sans+Bengali:wght@400;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css?v=6">
+  <style>
+    body { background: var(--bg); color: var(--ink); margin: 0; }
+    .cv { max-width: 1120px; margin: 0 auto; padding: 0 16px 64px; }
+    .cv-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 0; border-bottom: 1px solid var(--line); }
+    .cv-brand { font-family: var(--font-display); font-stretch: 112%; font-weight: 800; letter-spacing: .02em; text-transform: uppercase; color: var(--ink); text-decoration: none; display: flex; align-items: center; gap: 10px; }
+    .cv-brand svg { stroke: var(--sun); }
+    .cv-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+    .cv-hero { padding: 36px 0 20px; }
+    .cv-eyebrow { font-family: var(--font-mono); font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--sun); }
+    .cv-hero h1 { font-family: var(--font-display); font-stretch: 112%; font-weight: 800; font-size: clamp(30px, 5vw, 48px); line-height: 1.02; margin: 10px 0 8px; text-transform: uppercase; }
+    .cv-hero p { color: var(--ink-2); max-width: 680px; margin: 0; font-size: 16px; line-height: 1.55; }
+    .cv-kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 24px 0 8px; }
+    .cv-kpi { background: var(--sheet); border: 1px solid var(--line); padding: 16px; }
+    .cv-kpi b { display: block; font-family: var(--font-display); font-stretch: 75%; font-weight: 700; font-size: clamp(30px, 4vw, 42px); line-height: 1; font-variant-numeric: tabular-nums; }
+    .cv-kpi b.sun { color: var(--sun); }
+    .cv-kpi span { display: block; margin-top: 8px; font-size: 13px; color: var(--ink-2); line-height: 1.4; }
+    .cv-sec { margin-top: 36px; }
+    .cv-sec h2 { font-family: var(--font-display); font-stretch: 100%; font-weight: 800; font-size: 22px; text-transform: uppercase; margin: 0 0 6px; }
+    .cv-sec > p.lead { color: var(--ink-2); margin: 0 0 16px; max-width: 720px; line-height: 1.55; }
+    .cv-3d { position: relative; border: 1px solid var(--line); background: var(--sheet); aspect-ratio: 16 / 9; overflow: hidden; touch-action: none; }
+    .cv-3d canvas { display: block; width: 100%; height: 100%; }
+    .cv-3d .cv-hud { position: absolute; left: 12px; top: 12px; font-family: var(--font-mono); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; background: color-mix(in srgb, var(--bg) 78%, transparent); border: 1px solid var(--line); padding: 8px 10px; line-height: 1.6; pointer-events: none; }
+    .cv-3d .cv-hint { position: absolute; right: 12px; bottom: 12px; font-size: 12px; color: var(--ink-2); background: color-mix(in srgb, var(--bg) 78%, transparent); padding: 4px 8px; pointer-events: none; }
+    .cv-3d .cv-fail { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; text-align: center; padding: 24px; color: var(--ink-2); }
+    .cv-ctrl { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; border: 1px solid var(--line); border-top: 0; background: var(--sheet); padding: 12px; }
+    .cv-ctrl label { font-family: var(--font-mono); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-2); }
+    .cv-ctrl select, .cv-ctrl input[type=range] { accent-color: var(--sun); }
+    .cv-ctrl select { background: var(--sheet-2); color: var(--ink); border: 1px solid var(--line); padding: 8px; font: inherit; min-height: 40px; }
+    .cv-ctrl input[type=range] { flex: 1; min-width: 160px; min-height: 40px; }
+    .cv-ctrl output { font-family: var(--font-mono); font-size: 13px; min-width: 52px; }
+    .cv-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+    .cv-item { background: var(--sheet); border: 1px solid var(--line); padding: 16px; }
+    .cv-item h3 { font-family: var(--font-mono); font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--sun); margin: 0 0 8px; font-weight: 500; }
+    .cv-item .big { font-family: var(--font-display); font-stretch: 85%; font-weight: 700; font-size: 24px; margin-bottom: 6px; }
+    .cv-item p { margin: 0; color: var(--ink-2); font-size: 14px; line-height: 1.5; }
+    .cv-two { display: grid; grid-template-columns: 3fr 2fr; gap: 12px; }
+    .cv-card { background: var(--sheet); border: 1px solid var(--line); padding: 16px; }
+    .cv-card svg { display: block; width: 100%; height: auto; }
+    .cv-bars .lbl { font-family: var(--font-mono); font-size: 10px; fill: var(--ink-2); }
+    .cv-bars .val { font-family: var(--font-mono); font-size: 10px; fill: var(--ink); }
+    .cv-rows { display: grid; gap: 10px; }
+    .cv-row { display: flex; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--hair); padding-bottom: 8px; font-size: 15px; }
+    .cv-row span { color: var(--ink-2); }
+    .cv-row b { font-variant-numeric: tabular-nums; text-align: right; }
+    .cv-note { margin-top: 12px; font-size: 13px; color: var(--ink-2); line-height: 1.5; border-left: 3px solid var(--sun); padding-left: 10px; }
+    .cv-foot { margin-top: 40px; padding-top: 16px; border-top: 1px solid var(--line); color: var(--ink-2); font-size: 13px; }
+    @media (max-width: 860px) {
+      .cv-kpis, .cv-grid { grid-template-columns: repeat(2, 1fr); }
+      .cv-two { grid-template-columns: 1fr; }
+      .cv-3d { aspect-ratio: 4 / 3; }
+      .cv-3d .cv-hud { font-size: 9px; padding: 5px 7px; }
+      .cv-3d .cv-hint { font-size: 10px; }
+    }
+    @media print {
+      .cv-actions, .cv-ctrl, .cv-hint { display: none; }
+      body { background: #fff; color: #000; }
+    }
+  </style>
+</head>
+<body>
+  <div class="cv">
+    <header class="cv-top">
+      <a class="cv-brand" href="index.html#proposal" aria-label="Azimuth AI design tool">
+        <svg width="26" height="26" viewBox="0 0 30 30" fill="none" stroke-width="1.6" aria-hidden="true"><circle cx="15" cy="15" r="5.5"></circle><path d="M15 2v5M15 23v5M2 15h5M23 15h5M5.1 5.1l3.5 3.5M21.4 21.4l3.5 3.5M5.1 24.9l3.5-3.5M21.4 8.6l3.5-3.5"></path></svg>
+        Azimuth AI
+      </a>
+      <div class="cv-actions">
+        <a class="btn btn-secondary" href="index.html#proposal">Design tool</a>
+        <button class="btn btn-primary" type="button" onclick="window.print()">Print / save PDF <span class="arr" aria-hidden="true">→</span></button>
+      </div>
+    </header>
+
+    <main id="cvMain">
+      <section class="cv-hero">
+        <div class="cv-eyebrow" id="cvEyebrow">Your rooftop solar plan</div>
+        <h1 id="cvTitle">—</h1>
+        <p id="cvLead"></p>
+        <div class="cv-kpis" id="cvKpis"></div>
+      </section>
+
+      <section class="cv-sec" aria-labelledby="h3d">
+        <h2 id="h3d">Your roof in 3D</h2>
+        <p class="lead">Every panel is placed where the design puts it. Move the sun through the day and the seasons to see the shadows: the rows are spaced so they don't shade each other on the shortest day of the year between 9:00 and 15:00.</p>
+        <div class="cv-3d" id="cv3d">
+          <canvas id="cvCanvas" aria-label="3D model of the roof and solar panels"></canvas>
+          <div class="cv-hud" id="cvHud" aria-live="polite">Loading 3D…</div>
+          <div class="cv-hint">Drag to turn · click, then scroll or pinch to zoom</div>
+          <div class="cv-fail" id="cvFail">The 3D view could not start (your browser needs WebGL). Everything else on this page still works.</div>
+        </div>
+        <div class="cv-ctrl">
+          <label for="cvDay">Day</label>
+          <select id="cvDay">
+            <option value="80">21 March</option>
+            <option value="172">21 June (longest day)</option>
+            <option value="264">21 September</option>
+            <option value="355" selected>21 December (shortest day)</option>
+          </select>
+          <label for="cvHour">Time</label>
+          <input type="range" id="cvHour" min="6" max="18" step="0.25" value="10">
+          <output id="cvHourOut" for="cvHour">10:00</output>
+          <button class="btn btn-secondary" type="button" id="cvPlay">Play day</button>
+          <button class="btn btn-secondary" type="button" id="cvReset">Reset view</button>
+        </div>
+      </section>
+
+      <section class="cv-sec" aria-labelledby="hwhat">
+        <h2 id="hwhat">What goes on your roof</h2>
+        <p class="lead">The main parts of the system, in plain words.</p>
+        <div class="cv-grid" id="cvParts"></div>
+      </section>
+
+      <section class="cv-sec" aria-labelledby="henergy">
+        <h2 id="henergy">Electricity, month by month</h2>
+        <p class="lead">Solar follows the weather: the clear, dry months make the most and the monsoon months the least.</p>
+        <div class="cv-two">
+          <div class="cv-card" id="cvMonthly"></div>
+          <div class="cv-card cv-rows" id="cvUse"></div>
+        </div>
+      </section>
+
+      <section class="cv-sec" aria-labelledby="hmoney">
+        <h2 id="hmoney">Money</h2>
+        <p class="lead">What the system costs, what it saves, and when it has paid for itself.</p>
+        <div class="cv-two">
+          <div class="cv-card" id="cvCash"></div>
+          <div class="cv-card cv-rows" id="cvMoney"></div>
+        </div>
+        <p class="cv-note" id="cvMoneyNote">Prices and electricity tariffs are estimates until your installer confirms supplier quotes and your exact tariff.</p>
+      </section>
+
+      <section class="cv-sec" aria-labelledby="hsure">
+        <h2 id="hsure">How sure are these numbers?</h2>
+        <div class="cv-card cv-rows" id="cvSure"></div>
+      </section>
+
+      <footer class="cv-foot" id="cvFoot"></footer>
+    </main>
+  </div>
+
+  <script src="sample-design.js?v=6"></script>
+  <script src="client-info.js?v=6"></script>
+  <script type="importmap">
+    { "imports": {
+      "three": "./vendor/three/build/three.module.js",
+      "three/addons/": "./vendor/three/examples/jsm/"
+    } }
+  </script>
+  <script type="module" src="client-3d.js?v=6"></script>
+  <script>
+    // If the 3D module never starts (offline, old browser), say so instead of a blank box.
+    setTimeout(function () {
+      if (!window.__az3dStarted) {
+        document.getElementById('cvFail').style.display = 'flex';
+        document.getElementById('cvHud').style.display = 'none';
+      }
+    }, 8000);
+  </script>
+</body>
+</html>
