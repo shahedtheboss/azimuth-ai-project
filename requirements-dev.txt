@@ -1,0 +1,6 @@
+# Lessons, validation and tests (not needed on the server)
+-r requirements.txt
+matplotlib==3.10.9
+NREL-PySAM==7.1.1.post1
+pytest==9.2.0
+httpx==0.29.0

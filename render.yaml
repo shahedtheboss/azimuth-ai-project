@@ -1,0 +1,10 @@
+# Render Blueprint: New > Blueprint > pick this repo. Render asks for ANTHROPIC_API_KEY (paste it there yourself).
+services:
+  - type: web
+    name: azimuth-ai
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: ANTHROPIC_API_KEY
+        sync: false

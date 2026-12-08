@@ -7,7 +7,7 @@ The physics engine is validated against NREL SAM (−0.0 % yearly, ±1.4 % month
 ## Run the app (website + engine together)
 
 ```bash
-python3 -m venv .venv && .venv/bin/pip install -r requirements.txt   # first time only
+python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt   # first time only
 .venv/bin/uvicorn api.main:app --port 8000
 ```
 Open http://localhost:8000 → **+ New project** → fill the 5 steps → **Generate design**.
@@ -59,3 +59,13 @@ design and the 3D client view. Running new designs and the AI features needs the
 
 ## License
 MIT — see [LICENSE](LICENSE).
+
+## Deploy online (engine + AI + website)
+The repo contains a `Dockerfile` and a Render Blueprint (`render.yaml`).
+1. Sign in at https://render.com with GitHub → **New → Blueprint** → choose this repository.
+2. When Render asks for `ANTHROPIC_API_KEY`, paste your Anthropic key (starts with `sk-ant-`). Never commit it.
+3. Render builds the container and gives you a public URL (e.g. `https://azimuth-ai.onrender.com`) with the full app:
+   new designs, Ask Azimuth, bill reading and the 3D client view.
+
+Free instances sleep when idle, so the first request after a pause is slow. Any Docker host works the same way:
+`docker build -t azimuth . && docker run -p 8000:8000 -e ANTHROPIC_API_KEY=... azimuth`.

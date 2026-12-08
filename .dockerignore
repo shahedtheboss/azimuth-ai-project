@@ -1,0 +1,9 @@
+.venv
+.git
+data
+outputs
+pitch
+lessons
+tests
+docs
+__pycache__
