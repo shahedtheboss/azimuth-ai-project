@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&family=Public+Sans:wght@400;600&family=IBM+Plex+Mono:wght@400;500&family=Noto+Sans+Bengali:wght@400;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css">
-  <link rel="stylesheet" href="styles.css?v=6">
+  <link rel="stylesheet" href="styles.css?v=7">
 </head>
 <body>
   <a class="skip-link" href="#view">Skip to content</a>
@@ -162,13 +162,13 @@
     <span>Ask Azimuth</span>
   </button>
 
-  <!-- Ask Azimuth: right drawer on desktop, bottom sheet on mobile. Live answers from Claude via /api/assistant. -->
+  <!-- Ask Azimuth: right drawer on desktop, bottom sheet on mobile. Live answers from Gemini via /api/assistant. -->
   <aside class="ask" id="askPanel" aria-labelledby="askTitle">
     <div class="ask-grip" aria-hidden="true"></div>
     <header class="ask-head">
       <div>
         <h2 id="askTitle">ASK AZIMUTH</h2>
-        <p class="ask-note">Answers by Claude. Every number comes from the design engine's tools, not from the language model.</p>
+        <p class="ask-note">Answers by Gemini. Every number comes from the design engine's tools, not from the language model.</p>
       </div>
       <button class="icon-btn" type="button" data-ask-close aria-label="Close Ask Azimuth">
         <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6L6 18"></path></svg>
@@ -186,9 +186,9 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
-  <script src="sample-design.js?v=6"></script>
-  <script src="wizard.js?v=6"></script>
-  <script src="assistant.js?v=6"></script>
-  <script src="app.js?v=6"></script>
+  <script src="sample-design.js?v=7"></script>
+  <script src="wizard.js?v=7"></script>
+  <script src="assistant.js?v=7"></script>
+  <script src="app.js?v=7"></script>
 </body>
 </html>

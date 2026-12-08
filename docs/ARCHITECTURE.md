@@ -1,6 +1,7 @@
 # Azimuth AI: Architecture & Theory Guide
 
 > **Update 9 Dec 2026:** the competition plan was dropped. The API and the website connection are now built and run locally (`.venv/bin/uvicorn api.main:app`, then http://localhost:8000). Sections below that say "planned" for the API/website wiring are superseded; the AI layer is still planned.
+> **Update 9 Dec 2026 (AI provider):** the app's AI layer now uses the **Google Gemini API** (`api/ai.py`, `google-genai`, key in `GEMINI_API_KEY`). Wherever this guide says Claude API for the app's assistant or bill reader, read Gemini. The design is unchanged: tool calls into the engine, no invented numbers.
 
 **Who this is for:** a team member with no solar background who must answer judges' questions about *any* part of the product.
 **How to use it:** read Parts 1–3 first (15 minutes). Then read each concept in Parts 4–6 when you need it. Part 14 is a Q&A bank to rehearse.

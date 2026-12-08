@@ -8,7 +8,6 @@ Then open http://localhost:8000  ·  interactive API docs: http://localhost:8000
 
 from pathlib import Path
 
-import anthropic
 from fastapi import FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -79,17 +78,17 @@ def _ai_errors(fn):
         raise HTTPException(status_code=503, detail=f"AI not configured: {e}")
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
-    except anthropic.RateLimitError:
+    except ai.AIRateLimited:
         raise HTTPException(status_code=429, detail="The AI service is busy. Try again in a minute.")
-    except anthropic.APIConnectionError:
+    except ai.AIServiceError as e:
+        raise HTTPException(status_code=502, detail=str(e))
+    except OSError:
         raise HTTPException(status_code=502, detail="Could not reach the AI service (network).")
-    except anthropic.APIStatusError as e:
-        raise HTTPException(status_code=502, detail=f"AI service error {e.status_code}.")
 
 
 @app.post("/api/assistant")
 def assistant(req: AskRequest):
-    """Ask Azimuth: Claude answers about the given design, using engine tools for every number."""
+    """Ask Azimuth: Gemini answers about the given design, using engine tools for every number."""
     return _ai_errors(lambda: ai.ask(req.question, req.design, req.history))
 
 

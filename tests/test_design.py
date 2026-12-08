@@ -62,8 +62,8 @@ def test_ai_tools_offline(example):
 
 
 def test_ai_not_configured_returns_503(monkeypatch):
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    monkeypatch.delenv("ANTHROPIC_AUTH_TOKEN", raising=False)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
     from api import ai
     ai._client = None
     c = TestClient(app)

@@ -1,22 +1,24 @@
 """
-AI layer for Azimuth AI (Claude API).
+AI layer for Azimuth AI (Google Gemini API).
 
-1. ask()       "Ask Azimuth": Claude answers questions about the CURRENT design. It has no solar numbers of its own;
+1. ask()       "Ask Azimuth": Gemini answers questions about the CURRENT design. It has no solar numbers of its own;
                every number comes from a tool that reads the design or re-runs the engine ("what if" changes).
 2. read_bill() Reads an electricity-bill photo/PDF and returns the monthly kWh values it can see.
 
-Credentials: the Anthropic SDK reads ANTHROPIC_API_KEY (or an `ant auth login` profile). Without them both
-functions raise AINotConfigured and the website falls back to its built-in behaviour.
+Key: set GEMINI_API_KEY (or GOOGLE_API_KEY) before starting the server. Without it both functions raise
+AINotConfigured and the website falls back to its built-in behaviour. Model: GEMINI_MODEL, default "gemini-flash-latest".
 """
 
+import base64
 import json
+import os
 
-import anthropic
+from google import genai
+from google.genai import errors, types
 
 from solar_designer.design import run_design
 
-MODEL = "claude-opus-5-5"
-FALLBACK_BETA = "server-side-fallback-2026-07-01"   # if Opus declines on a safety category, the API re-runs on a fallback model
+MODEL = os.environ.get("GEMINI_MODEL", "gemini-flash-latest")
 MAX_TOOL_ROUNDS = 6
 
 _client = None
@@ -26,27 +28,35 @@ class AINotConfigured(Exception):
     pass
 
 
+class AIRateLimited(Exception):
+    pass
+
+
+class AIServiceError(Exception):
+    pass
+
+
 def _get_client():
     global _client
     if _client is None:
-        try:
-            _client = anthropic.Anthropic()
-        except Exception as e:          # no credentials found at all
-            raise AINotConfigured(str(e))
+        key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
+        if not key:
+            raise AINotConfigured("no Gemini key: set GEMINI_API_KEY before starting the server")
+        _client = genai.Client(api_key=key)
     return _client
 
 
-def _call(**kwargs):
+def _generate(contents, config):
     try:
-        return _get_client().beta.messages.create(model=MODEL, betas=[FALLBACK_BETA], fallbacks="default", **kwargs)
-    except TypeError as e:              # SDK found no credentials (no ANTHROPIC_API_KEY, token or profile)
-        if "authentication" in str(e).lower():
-            raise AINotConfigured("no Anthropic credentials: set ANTHROPIC_API_KEY before starting the server")
-        raise
-    except anthropic.AuthenticationError as e:
-        raise AINotConfigured(f"API key rejected: {e.message}")
-    except anthropic.PermissionDeniedError as e:
-        raise AINotConfigured(f"API key lacks permission: {e.message}")
+        return _get_client().models.generate_content(model=MODEL, contents=contents, config=config)
+    except errors.ClientError as e:
+        if e.code == 429:
+            raise AIRateLimited(str(e))
+        if e.code in (400, 401, 403) and "key" in str(e).lower():
+            raise AINotConfigured(f"Gemini rejected the API key ({e.code})")
+        raise AIServiceError(f"Gemini request failed ({e.code})")
+    except errors.APIError as e:
+        raise AIServiceError(f"Gemini service error ({getattr(e, 'code', '?')})")
 
 
 # ---------------------------------------------------------------------------------------------------------
@@ -81,17 +91,16 @@ TOOLS = [
                        "checks), cables, grid (net-metering checks), balance (solar used/exported/imported), battery, "
                        "finance (bill, CAPEX, payback, NPV, IRR, LCOE), boq (parts list), options (all designs ranked), "
                        "assumptions (placeholders).",
-        "input_schema": {"type": "object", "properties": {"section": {"type": "string", "enum": SECTIONS}},
-                         "required": ["section"], "additionalProperties": False},
-        "strict": True,
+        "schema": {"type": "object", "properties": {"section": {"type": "string", "enum": SECTIONS}},
+                   "required": ["section"]},
     },
     {
         "name": "run_what_if",
         "description": "Re-run the full design engine with some inputs changed, and return the new headline numbers. "
-                       "Only include what changes. tilt: force one tilt in degrees (0–40). battery_kwh: force one "
+                       "Only include what changes. tilt: force one tilt in degrees (0-40). battery_kwh: force one "
                        "battery size (0 = none). usage_scale: multiply all 12 monthly bills (e.g. 1.2 = 20% more use). "
                        "roof_length_ns_m / roof_width_ew_m: new roof size. critical_load_kw and backup_hours: backup needs.",
-        "input_schema": {
+        "schema": {
             "type": "object",
             "properties": {
                 "tilt": {"type": "integer"},
@@ -102,10 +111,13 @@ TOOLS = [
                 "critical_load_kw": {"type": "number"},
                 "backup_hours": {"type": "integer"},
             },
-            "additionalProperties": False,
         },
     },
 ]
+
+_GEMINI_TOOLS = [types.Tool(function_declarations=[
+    types.FunctionDeclaration(name=t["name"], description=t["description"], parameters_json_schema=t["schema"])
+    for t in TOOLS])]
 
 
 def summary(d):
@@ -174,42 +186,42 @@ def _run_tool(name, args, design, state):
 
 def ask(question, design, history=None):
     """Returns {"answer": str, "tools": [names], "what_if": design or None}."""
-    messages = []
+    contents = []
     for h in (history or [])[-8:]:
         if h.get("role") in ("user", "assistant") and h.get("text"):
-            messages.append({"role": h["role"], "content": h["text"]})
-    while messages and messages[0]["role"] != "user":
-        messages.pop(0)
-    messages.append({"role": "user", "content": question})
+            role = "user" if h["role"] == "user" else "model"
+            contents.append(types.Content(role=role, parts=[types.Part.from_text(text=h["text"])]))
+    while contents and contents[0].role != "user":
+        contents.pop(0)
+    contents.append(types.Content(role="user", parts=[types.Part.from_text(text=question)]))
 
+    config = types.GenerateContentConfig(
+        system_instruction=SYSTEM, tools=_GEMINI_TOOLS,
+        automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True))   # we run the tools ourselves
     used, state = [], {"what_if": None}
     for _ in range(MAX_TOOL_ROUNDS):
-        resp = _call(max_tokens=16000, system=SYSTEM, tools=TOOLS, output_config={"effort": "medium"},
-                     messages=messages)
-        if resp.stop_reason == "refusal":
-            return {"answer": "I can't help with that request.", "tools": used, "what_if": None}
-        if resp.stop_reason != "tool_use":
-            text = "".join(b.text for b in resp.content if b.type == "text").strip()
+        resp = _generate(contents, config)
+        calls = resp.function_calls or []
+        if not calls:
+            text = (resp.text or "").strip()
             return {"answer": text or "I could not find an answer in the design.", "tools": used,
                     "what_if": state["what_if"]}
-        messages.append({"role": "assistant", "content": resp.content})
-        results = []
-        for block in resp.content:
-            if block.type != "tool_use":
-                continue
-            used.append(block.name)
+        contents.append(resp.candidates[0].content)
+        parts = []
+        for call in calls:
+            used.append(call.name)
             try:
-                out = _run_tool(block.name, dict(block.input), design, state)
-                results.append({"type": "tool_result", "tool_use_id": block.id, "content": json.dumps(out, ensure_ascii=False)})
-            except Exception as e:          # tell Claude the tool failed instead of crashing the chat
-                results.append({"type": "tool_result", "tool_use_id": block.id, "content": f"Error: {e}", "is_error": True})
-        messages.append({"role": "user", "content": results})
+                out = _run_tool(call.name, dict(call.args or {}), design, state)
+                parts.append(types.Part.from_function_response(name=call.name, response={"result": out}))
+            except Exception as e:          # tell the model the tool failed instead of crashing the chat
+                parts.append(types.Part.from_function_response(name=call.name, response={"error": str(e)}))
+        contents.append(types.Content(role="user", parts=parts))
     return {"answer": "That took too many steps. Please ask a more specific question.", "tools": used,
             "what_if": state["what_if"]}
 
 
 # ---------------------------------------------------------------------------------------------------------
-# 2. Bill reading (vision + structured output)
+# 2. Bill reading (vision + JSON output)
 # ---------------------------------------------------------------------------------------------------------
 BILL_SCHEMA = {
     "type": "object",
@@ -220,7 +232,7 @@ BILL_SCHEMA = {
             "items": {"type": "object",
                       "properties": {"month": {"type": "integer", "description": "1 = January ... 12 = December"},
                                      "kwh": {"type": "number"}},
-                      "required": ["month", "kwh"], "additionalProperties": False},
+                      "required": ["month", "kwh"]},
         },
         "sanctioned_load_kw": {"type": "number", "description": "Sanctioned/contract load in kW, or 0 if not shown"},
         "tariff_category": {"type": "string", "description": "Tariff category as printed, or empty string"},
@@ -228,26 +240,27 @@ BILL_SCHEMA = {
         "notes": {"type": "string", "description": "One short sentence on anything unclear or unreadable"},
     },
     "required": ["months_found", "sanctioned_load_kw", "tariff_category", "utility", "notes"],
-    "additionalProperties": False,
 }
 
 
 def read_bill(data_b64, media_type):
-    if media_type == "application/pdf":
-        doc = {"type": "document", "source": {"type": "base64", "media_type": media_type, "data": data_b64}}
-    elif media_type in ("image/jpeg", "image/png", "image/webp", "image/gif"):
-        doc = {"type": "image", "source": {"type": "base64", "media_type": media_type, "data": data_b64}}
-    else:
+    if media_type not in ("application/pdf", "image/jpeg", "image/png", "image/webp", "image/gif"):
         raise ValueError("Upload a JPG, PNG, WEBP, GIF or PDF.")
-    resp = _call(
-        max_tokens=4000, output_config={"effort": "low", "format": {"type": "json_schema", "schema": BILL_SCHEMA}},
-        messages=[{"role": "user", "content": [doc, {"type": "text", "text":
-            "This is a Bangladeshi electricity bill (it may be in Bangla or English). Extract the electricity use in kWh "
-            "(units) for every month that is printed, including any consumption-history table. Use only numbers you "
-            "can read on the bill; do not guess missing months."}]}])
-    if resp.stop_reason == "refusal":
+    try:
+        data = base64.b64decode(data_b64, validate=True)
+    except Exception:
+        raise ValueError("The file could not be decoded.")
+    prompt = ("This is a Bangladeshi electricity bill (it may be in Bangla or English). Extract the electricity use in kWh "
+              "(units) for every month that is printed, including any consumption-history table. Use only numbers you "
+              "can read on the bill; do not guess missing months.")
+    resp = _generate([types.Part.from_bytes(data=data, mime_type=media_type), types.Part.from_text(text=prompt)],
+                     types.GenerateContentConfig(response_mime_type="application/json",
+                                                 response_json_schema=BILL_SCHEMA))
+    try:
+        out = json.loads(resp.text or "")
+    except ValueError:
         raise ValueError("The bill could not be read.")
-    text = next(b.text for b in resp.content if b.type == "text")
-    out = json.loads(text)
-    out["months_found"] = [m for m in out["months_found"] if 1 <= m["month"] <= 12 and 0 <= m["kwh"] < 1e8]
+    out["months_found"] = [m for m in out.get("months_found", []) if 1 <= m.get("month", 0) <= 12 and 0 <= m.get("kwh", -1) < 1e8]
+    for k, default in (("sanctioned_load_kw", 0), ("tariff_category", ""), ("utility", ""), ("notes", "")):
+        out.setdefault(k, default)
     return out

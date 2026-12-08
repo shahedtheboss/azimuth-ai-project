@@ -1,4 +1,4 @@
-# Render Blueprint: New > Blueprint > pick this repo. Render asks for ANTHROPIC_API_KEY (paste it there yourself).
+# Render Blueprint: New > Blueprint > pick this repo. Render asks for GEMINI_API_KEY (paste it there yourself).
 services:
   - type: web
     name: azimuth-ai
@@ -6,5 +6,5 @@ services:
     plan: free
     healthCheckPath: /api/health
     envVars:
-      - key: ANTHROPIC_API_KEY
+      - key: GEMINI_API_KEY
         sync: false
