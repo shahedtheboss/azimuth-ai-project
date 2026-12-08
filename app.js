@@ -30,7 +30,7 @@
     { size: '80 kW', ratio: '1.70', annual: '178,589', clip: '1.83%', cost: '৳1,040,355' },
     { size: '90 kW', ratio: '1.51', annual: '181,321', clip: '0.33%', cost: '৳792,594' },
     { size: '100 kW', ratio: '1.36', annual: '181,854', clip: '0.01%', cost: '৳802,445', recommended: true },
-    { size: '110 kW', ratio: '1.24', annual: '181,800', clip: '0.00%', cost: '৳880,000' },
+    { size: '110 kW', ratio: '1.23', annual: '181,785', clip: '0.00%', cost: '৳880,000' },
     { size: '136 kW', ratio: '1.00', annual: '181,439', clip: '0.00%', cost: '৳1,088,000' }
   ];
 
@@ -627,7 +627,7 @@
         '<div class="kpi"><div class="kpi-label">Specific yield</div>' +
           '<div class="kpi-value"><span data-to="1336">1,336</span><span class="unit">kWh/kWp</span></div></div>' +
         '<div class="kpi"><div class="kpi-label">Performance ratio</div>' +
-          '<div class="kpi-value"><span data-to="79">79</span>%</div></div>' +
+          '<div class="kpi-value"><span data-to="74">74</span>%</div></div>' +
         '<div class="kpi"><div class="kpi-label">Validated vs NREL SAM</div>' +
           '<div class="kpi-value">−0.0%<span class="unit">year</span></div>' +
           '<div class="kpi-foot">±1.4% max monthly</div></div>' +
@@ -753,7 +753,7 @@
           '<div><dt>Inverter</dt><dd>100 kW, DC/AC 1.36</dd></div>' +
           '<div><dt>Annual yield</dt><dd>181,442 kWh/yr</dd></div>' +
           '<div><dt>Specific yield</dt><dd>1,336 kWh/kWp</dd></div>' +
-          '<div><dt>Performance ratio</dt><dd>79%</dd></div>' +
+          '<div><dt>Performance ratio</dt><dd>74%</dd></div>' +
         '</dl>' +
         '<h3>Financial summary</h3>' +
         '<p class="muted">Pending tariff and price data (BERC / supplier quotes).</p>' +
