@@ -800,7 +800,7 @@
     handleFile(e.dataTransfer && e.dataTransfer.files ? e.dataTransfer.files[0] : null);
   }
 
-  // Bill photo or PDF: sent to /api/read-bill, where Claude reads the monthly kWh. The user checks the result.
+  // Bill photo or PDF: sent to /api/read-bill, where Gemini reads the monthly kWh. The user checks the result.
   function setDropMsg(t) {
     state.load.photoMsg = t;
     var m = root && root.querySelector('#dropMsg');
@@ -829,7 +829,7 @@
         }, function () { return { ok: false, status: 0, j: {} }; })
         .then(function (res) {
           if (!res.ok) {
-            setDropMsg(res.status === 503 ? 'Reading bills needs the AI key on the server (ANTHROPIC_API_KEY). Please type the 12 months.'
+            setDropMsg(res.status === 503 ? 'Reading bills needs the AI key on the server (GEMINI_API_KEY). Please type the 12 months.'
               : 'Could not read the bill' + (res.j && res.j.detail ? ': ' + res.j.detail : '') + '. Please type the 12 months.');
             return;
           }

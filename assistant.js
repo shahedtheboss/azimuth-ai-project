@@ -214,7 +214,7 @@
 
   // When the AI is not available: a short answer built only from the design's own numbers.
   function offlineReply(d, status) {
-    var why = status === 503 ? 'The live assistant needs an Anthropic API key on the server (ANTHROPIC_API_KEY).'
+    var why = status === 503 ? 'The live assistant needs a Gemini API key on the server (GEMINI_API_KEY).'
       : 'The live assistant is not reachable right now.';
     if (!d) { return { text: why, src: 'OFFLINE' }; }
     return {
@@ -263,7 +263,7 @@
           history.push({ role: 'user', text: text }, { role: 'assistant', text: res.j.answer });
           var tools = uniq(res.j.tools || []);
           revealBot({ text: res.j.answer, instant: true,
-            src: 'CLAUDE' + (tools.length ? ' · ENGINE: ' + tools.join(', ').replace(/_/g, ' ').toUpperCase() : '') });
+            src: 'GEMINI' + (tools.length ? ' · ENGINE: ' + tools.join(', ').replace(/_/g, ' ').toUpperCase() : '') });
           if (res.j.what_if) { addWhatIf(res.j.what_if); }
           return;
         }
