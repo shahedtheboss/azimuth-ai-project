@@ -215,7 +215,79 @@
         }, (idx + 1) * GEN_STEP_MS));
       })(k);
     }
-    timers.push(setTimeout(function () { location.hash = '#layout'; }, GEN_NAV_MS));
+    var minWait = new Promise(function (resolve) { timers.push(setTimeout(resolve, GEN_NAV_MS)); });
+    Promise.all([minWait, requestDesign(buildRequest())]).then(function (out) {
+      var res = out[1];
+      var A = window.Azimuth;
+      if (res && res.error) {                 // the engine refused the inputs: stay here and say why
+        state.generating = false;
+        renderAll();
+        if (A) { A.toast('Design failed: ' + res.error); }
+        return;
+      }
+      if (res && A && A.setDesign) {
+        A.setDesign(res, true);
+      } else if (A) {
+        A.toast('Design server not running, so the sample design is shown. Start it with: uvicorn api.main:app');
+      }
+      location.hash = '#layout';
+    });
+  }
+
+  // ---------- Talking to the engine (api/main.py) ----------
+
+  var TK_PER_KWH = 12;        // ⚠ placeholder: converts bills entered in taka to kWh
+
+  // Roof size in metres. Traced roofs become a rectangle with the same area and the same N–S / E–W proportions.
+  function roofDims() {
+    var r = state.roof;
+    if (r.mode !== 'trace') { return { ns: toNum(r.length), ew: toNum(r.width) }; }
+    var pts = r.trace, R = 6371000, lat0 = pts[0][0] * DEG;
+    var ys = pts.map(function (p) { return p[0] * DEG * R; });
+    var xs = pts.map(function (p) { return p[1] * DEG * R * Math.cos(lat0); });
+    var ns = Math.max.apply(null, ys) - Math.min.apply(null, ys);
+    var ew = Math.max.apply(null, xs) - Math.min.apply(null, xs);
+    var k = Math.sqrt(polyAreaM2(pts) / Math.max(ns * ew, 1));
+    return { ns: Math.max(ns * k, 4), ew: Math.max(ew * k, 4) };
+  }
+
+  function buildRequest() {
+    var s = state, kw = toNum(s.load.kw), hours = toNum(s.goals.battery) || 0;
+    var critical = hours > 0 ? Math.max(1, Math.round(kw * 0.1)) : 0;      // ⚠ placeholder: 10 % of sanctioned load
+    var batt = hours > 0 ? Math.ceil(critical * hours / (0.9 * 0.95) / 5) * 5 : 0;
+    var bills = s.load.unit === 'kWh'
+      ? s.load.kwh.map(toNum)
+      : s.load.tk.map(function (t) { return toNum(t) / TK_PER_KWH; });
+    var roof = roofDims();
+    return {
+      project_name: s.site.name || 'New project',
+      client: s.site.client || '',
+      lat: s.site.lat, lon: s.site.lon,
+      roof: { length_ns_m: roof.ns, width_ew_m: roof.ew, setback_m: toNum(s.roof.setback) || 0 },
+      monthly_kwh: bills,
+      sanctioned_load_kw: kw,
+      transformer_kva: Math.max(25, Math.round(kw * 1.25)),               // ⚠ placeholder
+      critical_load_kw: critical,
+      backup_hours: hours,
+      genset_kw: s.load.diesel ? Math.round(kw * 0.5) : 0,                // ⚠ placeholder
+      storeys: Math.max(1, Math.round(toNum(s.roof.storeys) || 2)),
+      batteries_kwh: hours > 0 ? [0, batt, batt * 2] : [0]
+    };
+  }
+
+  // Resolves to the design, to {error: text} if the engine refused, or to null if there is no server.
+  function requestDesign(body) {
+    if (!window.fetch || location.protocol === 'file:') { return Promise.resolve(null); }
+    return fetch('api/design', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      .then(function (r) {
+        if (r.ok) { return r.json(); }
+        if (r.status === 404 || r.status === 405) { return null; }       // static hosting: no API here
+        return r.json().then(function (j) {
+          var d = j && j.detail;
+          return { error: typeof d === 'string' ? d : 'Please check the inputs (' + r.status + ').' };
+        }, function () { return { error: 'Server error ' + r.status }; });
+      })
+      .catch(function () { return null; });
   }
 
   // ---------- Field builders ----------
@@ -324,7 +396,7 @@
       return '<div class="bill-cell"><label class="wiz-label" for="b-' + i + '">' + m + '</label>' +
         '<input class="wiz-input" id="b-' + i + '" type="text" inputmode="decimal" data-bill="' + i + '" value="' + esc(arr[i]) + '" placeholder="0"></div>';
     }).join('');
-    var photo = l.photo ?
+    var photo = l.photo && l.photo.url ?
       '<img class="drop-thumb" src="' + esc(l.photo.url) + '" alt="Uploaded bill photo thumbnail">' : '';
     return '' +
       '<div class="wiz-grid">' +
@@ -340,11 +412,11 @@
       '<div class="bill-chart" id="billChart" aria-label="Live chart of the 12 entered months"></div>' +
       '<div class="wiz-field"><span class="wiz-label">Upload bill photo</span>' +
         '<label class="drop" id="dropZone" tabindex="0">' +
-          '<input type="file" id="billFile" accept="image/*">' + photo +
+          '<input type="file" id="billFile" accept="image/*,application/pdf">' + photo +
           '<span class="drop-text"><strong>Upload bill photo</strong>' +
           (l.photo ? esc(l.photo.name) : 'Drop a bill image here, or tap to choose') + '</span>' +
         '</label>' +
-        '<p class="wiz-hint" id="dropMsg" aria-live="polite"></p>' +
+        '<p class="wiz-hint" id="dropMsg" aria-live="polite">' + esc(l.photoMsg || '') + '</p>' +
       '</div>' +
       '<div class="wiz-grid">' +
         '<div class="wiz-field"><label class="wiz-label" for="f-daytime">Daytime usage (%)</label>' +
@@ -416,7 +488,7 @@
         '<div><div class="wiz-section">Site and roof</div><dl class="kv">' + left + '</dl></div>' +
         '<div><div class="wiz-section">Load and goals</div><dl class="kv">' + right + '</dl></div>' +
       '</div>' +
-      '<p class="wiz-note-box">Prototype: shows sample design (Rahman Textiles).</p>' +
+      '<p class="wiz-note-box">Runs the Azimuth engine on these inputs. Needs the local server (uvicorn api.main:app); without it the sample design is shown. Prices and tariffs are placeholders.</p>' +
       '<ol class="gen-list" id="genList" hidden>' +
         GEN_LINES.map(function (line) { return '<li><span class="tick" aria-hidden="true"></span>' + line + '</li>'; }).join('') +
       '</ol>';
@@ -611,7 +683,7 @@
 
   function searchFake() {
     if (siteMap) { siteMap.setView(GAZIPUR, 12); }
-    toast('Geocoding available in Round 2');
+    toast('Address search is coming soon. Tap the map to place the pin.');
   }
 
   // ---------- Rendering ----------
@@ -728,18 +800,52 @@
     handleFile(e.dataTransfer && e.dataTransfer.files ? e.dataTransfer.files[0] : null);
   }
 
-  // Bill photo: shown as a local thumbnail only. Nothing is uploaded and nothing is read.
+  // Bill photo or PDF: sent to /api/read-bill, where Claude reads the monthly kWh. The user checks the result.
+  function setDropMsg(t) {
+    state.load.photoMsg = t;
+    var m = root && root.querySelector('#dropMsg');
+    if (m) { m.textContent = t; }
+  }
+
   function handleFile(file) {
     if (!file) return;
-    if (file.type.indexOf('image/') !== 0) {
-      var msg = root.querySelector('#dropMsg');
-      if (msg) { msg.textContent = 'Choose an image file (JPG or PNG).'; }
-      return;
-    }
-    try { state.load.photo = { name: file.name, url: URL.createObjectURL(file) }; }
-    catch (err) { state.load.photo = null; }
-    toast('Bill reading by AI available after Round 1.');
+    var okType = /^image\/(jpeg|png|webp|gif)$/.test(file.type) || file.type === 'application/pdf';
+    if (!okType) { setDropMsg('Choose a JPG, PNG or PDF of the bill.'); return; }
+    if (file.size > 8e6) { setDropMsg('That file is larger than 8 MB. Use a smaller photo.'); return; }
+    var url = '';
+    try { if (file.type !== 'application/pdf') { url = URL.createObjectURL(file); } } catch (err) { url = ''; }
+    state.load.photo = { name: file.name, url: url };
+    state.load.photoMsg = 'Reading the bill…';
     renderAll();
+    if (!window.fetch || location.protocol === 'file:') { setDropMsg('Bill reading needs the local server. Please type the 12 months.'); return; }
+    var reader = new FileReader();
+    reader.onload = function () {
+      var b64 = String(reader.result).split(',')[1] || '';
+      fetch('api/read-bill', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ data_base64: b64, media_type: file.type }) })
+        .then(function (r) {
+          return r.json().then(function (j) { return { ok: r.ok, status: r.status, j: j }; },
+            function () { return { ok: false, status: r.status, j: {} }; });
+        }, function () { return { ok: false, status: 0, j: {} }; })
+        .then(function (res) {
+          if (!res.ok) {
+            setDropMsg(res.status === 503 ? 'Reading bills needs the AI key on the server (ANTHROPIC_API_KEY). Please type the 12 months.'
+              : 'Could not read the bill' + (res.j && res.j.detail ? ': ' + res.j.detail : '') + '. Please type the 12 months.');
+            return;
+          }
+          var got = res.j.months_found || [];
+          state.load.unit = 'kWh';
+          got.forEach(function (m) { state.load.kwh[m.month - 1] = String(Math.round(m.kwh)); });
+          if (res.j.sanctioned_load_kw > 0 && !toNum(state.load.kw)) { state.load.kw = String(res.j.sanctioned_load_kw); }
+          state.load.photoMsg = got.length
+            ? 'Read ' + got.length + ' month(s) from the bill.' + (got.length < 12 ? ' Check them and fill in the rest.' : ' Please check them.') +
+              (res.j.notes ? ' ' + res.j.notes : '')
+            : 'No monthly kWh values could be read. ' + (res.j.notes || '') + ' Please type the 12 months.';
+          renderAll();
+        });
+    };
+    reader.onerror = function () { setDropMsg('Could not open that file.'); };
+    reader.readAsDataURL(file);
   }
 
   function onChangeFile(e) {

@@ -77,7 +77,7 @@
   ];
 
   var FREE_REPLY = {
-    text: 'In this prototype I can only answer the suggested questions. The live assistant arrives after Round 1.',
+    text: 'In this prototype I can only answer the suggested questions. The live assistant is the next step.',
     src: null
   };
 
@@ -151,7 +151,11 @@
     wrap.appendChild(p);
     log.appendChild(wrap);
 
-    var words = answer.text.split(/\s+/).filter(Boolean);
+    if (answer.instant) {                 // live answers: show at once, keep line breaks
+      p.style.whiteSpace = 'pre-wrap';
+      p.textContent = answer.text;
+    }
+    var words = answer.instant ? [] : answer.text.split(/\s+/).filter(Boolean);
     var gap = Math.max(25, Math.round(1000 / Math.max(1, words.length)));
     var i = 0;
 
@@ -178,7 +182,7 @@
       if (i < words.length) { timers.push(setTimeout(step, gap)); }
       else { finish(); }
     }
-    step();
+    if (answer.instant) { finish(); } else { step(); }
   }
 
   // One exchange: user bubble, typing indicator for 900 ms, then the scripted reply.
@@ -195,7 +199,79 @@
 
   function askQuestion(index) {
     var qa = QA[index];
-    if (qa) { exchange(qa.q, qa); }
+    if (!qa) return;
+    var d = window.Azimuth && window.Azimuth.getDesign ? window.Azimuth.getDesign() : null;
+    // Scripted answers describe the sample design only; they are the fallback when the live assistant is unavailable.
+    askLive(qa.q, d && d.sample ? qa : null);
+  }
+
+  // ---------- Live assistant (POST /api/assistant) ----------
+  var history = [];
+
+  function uniq(a) { return a.filter(function (v, i) { return a.indexOf(v) === i; }); }
+
+  function money(v) { return '৳' + Math.round(v).toLocaleString('en-US'); }
+
+  // When the AI is not available: a short answer built only from the design's own numbers.
+  function offlineReply(d, status) {
+    var why = status === 503 ? 'The live assistant needs an Anthropic API key on the server (ANTHROPIC_API_KEY).'
+      : 'The live assistant is not reachable right now.';
+    if (!d) { return { text: why, src: 'OFFLINE' }; }
+    return {
+      text: why + ' From the design engine: ' + d.layout.panels_used + ' panels (' + d.layout.kwp.toFixed(1) + ' kWp) at ' +
+        d.layout.tilt + '°, ' + d.inverter.kw + ' kW inverter, ' + Math.round(d.energy.annual_kwh).toLocaleString('en-US') +
+        ' kWh a year, saving ' + money(d.finance.saving) + ' a year with a payback of ' + d.finance.payback.toFixed(1) + ' years.',
+      src: 'OFFLINE · ENGINE NUMBERS'
+    };
+  }
+
+  function addWhatIf(design) {
+    var A = window.Azimuth;
+    var wrap = document.createElement('div');
+    wrap.className = 'ask-bot';
+    wrap.innerHTML = '<div class="ask-card"><table><thead><tr><th>What-if design</th><th></th></tr></thead><tbody>' +
+      '<tr><td>System</td><td>' + design.layout.panels_used + ' panels · ' + design.layout.kwp.toFixed(1) + ' kWp · ' + design.layout.tilt + '°</td></tr>' +
+      '<tr><td>Energy</td><td>' + Math.round(design.energy.annual_kwh).toLocaleString('en-US') + ' kWh/yr</td></tr>' +
+      '<tr><td>Payback</td><td>' + design.finance.payback.toFixed(1) + ' years · NPV ' + money(design.finance.npv) + '</td></tr>' +
+      '</tbody></table></div><button class="btn btn-secondary" type="button">Open this design</button>';
+    wrap.querySelector('button').addEventListener('click', function () {
+      if (A && A.setDesign) { A.setDesign(design); close(); }
+    });
+    log.appendChild(wrap);
+    scrollLog();
+  }
+
+  function askLive(text, scripted) {
+    if (busy) return;
+    var A = window.Azimuth;
+    var d = A && A.getDesign ? A.getDesign() : null;
+    if (!window.fetch || !d || location.protocol === 'file:') { exchange(text, scripted || offlineReply(d, 0)); return; }
+    setBusy(true);
+    addUser(text);
+    var typing = addTyping();
+    fetch('api/assistant', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ question: text, design: d, history: history.slice(-8) })
+    })
+      .then(function (r) {
+        return r.json().then(function (j) { return { ok: r.ok, status: r.status, j: j }; },
+          function () { return { ok: false, status: r.status, j: {} }; });
+      }, function () { return { ok: false, status: 0, j: {} }; })
+      .then(function (res) {
+        if (typing.parentNode) { typing.parentNode.removeChild(typing); }
+        if (res.ok) {
+          history.push({ role: 'user', text: text }, { role: 'assistant', text: res.j.answer });
+          var tools = uniq(res.j.tools || []);
+          revealBot({ text: res.j.answer, instant: true,
+            src: 'CLAUDE' + (tools.length ? ' · ENGINE: ' + tools.join(', ').replace(/_/g, ' ').toUpperCase() : '') });
+          if (res.j.what_if) { addWhatIf(res.j.what_if); }
+          return;
+        }
+        if (scripted) { revealBot(scripted); return; }
+        var off = offlineReply(d, res.status);
+        if (res.status && res.status !== 503 && res.status !== 404 && res.j && res.j.detail) { off.text = String(res.j.detail); }
+        revealBot(off);
+      });
   }
 
   function buildChips() {
@@ -260,7 +336,7 @@
     var text = input.value.trim();
     if (!text) return;
     input.value = '';
-    exchange(text, FREE_REPLY);
+    askLive(text, null);
   }
 
   function onKeyDown(e) {
