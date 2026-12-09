@@ -37,6 +37,12 @@ const tilt = L.tilt * DEG;
 const foot = P.length_m * Math.cos(tilt);                   // floor depth of one tilted row
 const RACK = 0.35;                                          // panel front edge above the roof
 const span = Math.max(EW, NS);
+// Real outline from the map (roof polygon, panels and neighbouring buildings in metres: x east, y north)
+const polyXY = D.site.roof_polygon_xy || null;
+const panelsXY = D.layout.panels_xy || null;
+const context = D.site.context_xy || [];
+const origin = D.site.origin || null;
+const toZ = (yNorth) => -yNorth;                            // three.js z points south
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(40, 16 / 9, 0.5, span * 40);
@@ -48,29 +54,51 @@ ground.rotation.x = -Math.PI / 2;
 ground.receiveShadow = true;
 scene.add(ground);
 
-const building = new THREE.Mesh(new THREE.BoxGeometry(EW, HB, NS),
-  new THREE.MeshStandardMaterial({ color: 0xb9b2a6, roughness: 0.9 }));
-building.position.y = HB / 2;
-building.castShadow = true;
-building.receiveShadow = true;
-scene.add(building);
+const wallMat = new THREE.MeshStandardMaterial({ color: 0xb9b2a6, roughness: 0.9 });
 
-// Low parapet around the roof edge
-const parapetMat = new THREE.MeshStandardMaterial({ color: 0xa39c90, roughness: 0.9 });
-[[EW, 0.15, 0, -NS / 2], [EW, 0.15, 0, NS / 2], [0.15, NS, -EW / 2, 0], [0.15, NS, EW / 2, 0]].forEach(([w, d, x, z]) => {
-  const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.45, d), parapetMat);
-  m.position.set(x, HB + 0.225, z);
+// Extrude a footprint polygon [[x east, y north], ...] straight up to height h.
+function extrude(xy, h, material) {
+  const shape = new THREE.Shape(xy.map(([x, y]) => new THREE.Vector2(x, y)));
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: h, bevelEnabled: false });
+  geo.rotateX(-Math.PI / 2);                                // shape y (north) -> -z, extrusion -> up
+  const m = new THREE.Mesh(geo, material);
   m.castShadow = true;
-  scene.add(m);
-});
+  m.receiveShadow = true;
+  return m;
+}
 
-// Setback outline (fire-access strip)
-const sbPts = [[-EW / 2 + SB, -NS / 2 + SB], [EW / 2 - SB, -NS / 2 + SB], [EW / 2 - SB, NS / 2 - SB], [-EW / 2 + SB, NS / 2 - SB], [-EW / 2 + SB, -NS / 2 + SB]]
-  .map(([x, z]) => new THREE.Vector3(x, HB + 0.02, z));
-const sbLine = new THREE.Line(new THREE.BufferGeometry().setFromPoints(sbPts),
-  new THREE.LineDashedMaterial({ color: 0xf5a524, dashSize: 0.6, gapSize: 0.4 }));
-sbLine.computeLineDistances();
-scene.add(sbLine);
+if (polyXY) {
+  scene.add(extrude(polyXY, HB, wallMat));
+  // Roof edge outline
+  const edge = polyXY.concat([polyXY[0]]).map(([x, y]) => new THREE.Vector3(x, HB + 0.05, toZ(y)));
+  scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(edge), new THREE.LineBasicMaterial({ color: 0xf5a524 })));
+  // Neighbouring buildings: they can shade the roof, so they are part of the model
+  const ctxMat = new THREE.MeshStandardMaterial({ color: 0x8c939c, roughness: 0.95 });
+  context.forEach((b) => { if (b.polygon_xy.length >= 3) scene.add(extrude(b.polygon_xy, Math.max(3, b.height_m), ctxMat)); });
+} else {
+  const building = new THREE.Mesh(new THREE.BoxGeometry(EW, HB, NS), wallMat);
+  building.position.y = HB / 2;
+  building.castShadow = true;
+  building.receiveShadow = true;
+  scene.add(building);
+
+  // Low parapet around the roof edge
+  const parapetMat = new THREE.MeshStandardMaterial({ color: 0xa39c90, roughness: 0.9 });
+  [[EW, 0.15, 0, -NS / 2], [EW, 0.15, 0, NS / 2], [0.15, NS, -EW / 2, 0], [0.15, NS, EW / 2, 0]].forEach(([w, d, x, z]) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.45, d), parapetMat);
+    m.position.set(x, HB + 0.225, z);
+    m.castShadow = true;
+    scene.add(m);
+  });
+
+  // Setback outline (fire-access strip)
+  const sbPts = [[-EW / 2 + SB, -NS / 2 + SB], [EW / 2 - SB, -NS / 2 + SB], [EW / 2 - SB, NS / 2 - SB], [-EW / 2 + SB, NS / 2 - SB], [-EW / 2 + SB, -NS / 2 + SB]]
+    .map(([x, z]) => new THREE.Vector3(x, HB + 0.02, z));
+  const sbLine = new THREE.Line(new THREE.BufferGeometry().setFromPoints(sbPts),
+    new THREE.LineDashedMaterial({ color: 0xf5a524, dashSize: 0.6, gapSize: 0.4 }));
+  sbLine.computeLineDistances();
+  scene.add(sbLine);
+}
 
 // Panels: one instanced mesh (fast even for thousands of panels). Each panel is tilted towards the south.
 const panelGeo = new THREE.BoxGeometry(P.width_m, 0.04, P.length_m);
@@ -97,7 +125,14 @@ panels.receiveShadow = true;
 const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s1 = new THREE.Vector3(1, 1, 1);
 q.setFromEuler(new THREE.Euler(tilt, 0, 0));                // raises the north edge, so the panel faces south
 let k = 0;
-for (let r = 0; r < L.rows && k < count; r++) {
+const panelY = HB + RACK + (P.length_m / 2) * Math.sin(tilt);
+if (panelsXY) {
+  panelsXY.slice(0, count).forEach(([x, y]) => {
+    m4.compose(new THREE.Vector3(x, panelY, toZ(y)), q, s1);
+    panels.setMatrixAt(k++, m4);
+  });
+}
+for (let r = 0; r < L.rows && k < count && !panelsXY; r++) {
   for (let c = 0; c < L.per_row && k < count; c++, k++) {
     const x = -EW / 2 + SB + c * (P.width_m + 0.02) + P.width_m / 2;
     const z = -NS / 2 + SB + r * L.pitch_m + foot / 2;
@@ -110,13 +145,59 @@ scene.add(panels);
 
 // Inverter cabinet on the north edge
 const inv = new THREE.Mesh(new THREE.BoxGeometry(1.0, 1.2, 0.5), new THREE.MeshStandardMaterial({ color: 0xe6ecf3, roughness: 0.5 }));
-inv.position.set(0, HB + 0.6, -NS / 2 + 0.4);
+if (polyXY) {
+  const north = polyXY.reduce((a, b) => (b[1] > a[1] ? b : a));
+  inv.position.set(north[0] * 0.85, HB + 0.6, toZ(north[1] * 0.85));
+} else {
+  inv.position.set(0, HB + 0.6, -NS / 2 + 0.4);
+}
 inv.castShadow = true;
 scene.add(inv);
 
 // North arrow on the roof
 const arrow = new THREE.ArrowHelper(new THREE.Vector3(0, 0, -1), new THREE.Vector3(EW / 2 + 2, HB + 0.1, NS / 2 - 1), Math.min(6, NS / 3), 0xf5a524, 1.2, 0.8);
 scene.add(arrow);
+
+// ---------- Satellite ground (Esri World Imagery) under the real site ----------
+function tileXY(lat, lon, z) {
+  const n = 2 ** z;
+  return [(lon + 180) / 360 * n, (1 - Math.log(Math.tan(lat * DEG) + 1 / Math.cos(lat * DEG)) / Math.PI) / 2 * n];
+}
+function pxToLatLon(px, py, z) {
+  const n = 256 * 2 ** z;
+  return [Math.atan(Math.sinh(Math.PI * (1 - 2 * py / n))) / DEG, px / n * 360 - 180];
+}
+function toXY(lat, lon) {                                   // same flat projection as the engine (layout.py)
+  return [(lon - origin[1]) * 111320 * Math.cos(origin[0] * DEG), (lat - origin[0]) * 110540];
+}
+let satellite = false;
+if (origin) {
+  const z = 19, grid = 5;
+  const [tx, ty] = tileXY(origin[0], origin[1], z);
+  const x0 = Math.floor(tx) - 2, y0 = Math.floor(ty) - 2;
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 256 * grid;
+  const g = cv.getContext('2d');
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const [la1, lo1] = pxToLatLon(x0 * 256, y0 * 256, z);
+  const [la2, lo2] = pxToLatLon((x0 + grid) * 256, (y0 + grid) * 256, z);
+  const [ax, ay] = toXY(la1, lo1), [bx, by] = toXY(la2, lo2);
+  const sat = new THREE.Mesh(new THREE.PlaneGeometry(bx - ax, ay - by), new THREE.MeshStandardMaterial({ map: tex, roughness: 1 }));
+  sat.rotation.x = -Math.PI / 2;
+  sat.position.set((ax + bx) / 2, 0.02, toZ((ay + by) / 2));
+  sat.receiveShadow = true;
+  scene.add(sat);
+  satellite = true;
+  for (let i = 0; i < grid; i++) {
+    for (let j = 0; j < grid; j++) {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => { g.drawImage(img, i * 256, j * 256); tex.needsUpdate = true; };
+      img.src = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/' + z + '/' + (y0 + j) + '/' + (x0 + i);
+    }
+  }
+}
 
 // ---------- Sun ----------
 const hemi = new THREE.HemisphereLight(0xcfe3ff, 0x3d4a3a, 0.6);
@@ -183,7 +264,8 @@ function setSun() {
   hourOut.textContent = String(hh).padStart(2, '0') + ':' + String(mm).padStart(2, '0');
   hud.innerHTML = up
     ? 'Sun ' + a.el.toFixed(0) + '° high · from the ' + COMPASS[Math.round(a.az / 45) % 8] + '<br>' +
-      L.panels_used + ' panels · ' + L.tilt + '° tilt · rows ' + L.pitch_m.toFixed(2) + ' m apart'
+      L.panels_used + ' panels · ' + L.tilt + '° tilt · rows ' + L.pitch_m.toFixed(2) + ' m apart' +
+      (satellite ? '<br>Imagery © Esri' + (context.length ? ' · buildings © OpenStreetMap' : '') : '')
     : 'Sun below the horizon';
 }
 

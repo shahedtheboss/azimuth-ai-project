@@ -271,6 +271,8 @@
       backup_hours: hours,
       genset_kw: s.load.diesel ? Math.round(kw * 0.5) : 0,                // ⚠ placeholder
       storeys: Math.max(1, Math.round(toNum(s.roof.storeys) || 2)),
+      roof_polygon: s.roof.mode === 'trace' && s.roof.trace.length >= 3 ? s.roof.trace : null,
+      context_buildings: s.roof.mode === 'trace' ? (s.site.context || []).slice(0, 100) : null,
       batteries_kwh: hours > 0 ? [0, batt, batt * 2] : [0]
     };
   }
@@ -356,7 +358,13 @@
   function roofBody() {
     var r = state.roof;
     var seg = '<div class="seg seg-full" role="group" aria-label="Roof input method">' +
-      segButtons('roof', [['dims', 'Enter dimensions'], ['trace', 'Trace on map']], r.mode, 'data-mode') + '</div>';
+      segButtons('roof', [['dims', 'Enter dimensions'], ['trace', 'Trace on map']], r.mode, 'data-mode') + '</div>' +
+      '<div class="wiz-detect">' +
+        '<button class="btn btn-primary" type="button" data-detect' + (r.detecting ? ' disabled' : '') + '>' +
+          (r.detecting ? 'Detecting building…' : 'Detect building from map <span class="arr" aria-hidden="true">→</span>') + '</button>' +
+        '<p class="wiz-hint" id="detectMsg" aria-live="polite">' + esc(r.detectMsg ||
+          'Finds the roof outline at your pin (OpenStreetMap, or Gemini reading the satellite image) and the buildings around it for the 3D model.') + '</p>' +
+      '</div>';
     if (r.mode === 'trace') {
       return seg +
         '<div class="wiz-map-wrap">' +
@@ -648,6 +656,9 @@
     if (!traceLayer || !window.L) return;
     traceLayer.clearLayers();
     var pts = state.roof.trace;
+    (state.site.context || []).forEach(function (b) {          // neighbouring buildings (for context / shading)
+      L.polygon(b.polygon, { color: '#9aa7b8', weight: 1, fillOpacity: 0.12, interactive: false }).addTo(traceLayer);
+    });
     if (pts.length >= 3) { L.polygon(pts, { className: 'trace-poly' }).addTo(traceLayer); }
     else if (pts.length === 2) { L.polyline(pts, { className: 'trace-line' }).addTo(traceLayer); }
     pts.forEach(function (p) { L.circleMarker(p, { radius: 5, weight: 2, className: 'trace-pt' }).addTo(traceLayer); });
@@ -679,6 +690,43 @@
     });
     redrawTrace();
     updateTraceArea();
+  }
+
+  // Ask the server to find the building at the pin (POST /api/site) and fill the roof outline from it.
+  function detectBuilding() {
+    var s = state.site, r = state.roof;
+    if (s.lat === null) { r.detectMsg = 'Drop the roof pin on the map in step 1 first.'; renderAll(); return; }
+    if (!window.fetch || location.protocol === 'file:') { r.detectMsg = 'Detection needs the local server.'; renderAll(); return; }
+    r.detecting = true;
+    r.detectMsg = 'Looking for the building at the pin… (OpenStreetMap can take up to a minute)';
+    renderAll();
+    fetch('api/site', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ lat: s.lat, lon: s.lon }) })
+      .then(function (res) {
+        return res.json().then(function (j) { return { ok: res.ok, status: res.status, j: j }; },
+          function () { return { ok: false, status: res.status, j: {} }; });
+      }, function () { return { ok: false, status: 0, j: {} }; })
+      .then(function (res) {
+        r.detecting = false;
+        if (!res.ok) {
+          r.detectMsg = res.status === 404 || res.status === 405 ? 'Detection needs the local server (not available on the static site).'
+            : 'Detection failed' + (res.j && res.j.detail ? ': ' + res.j.detail : '') + '. You can trace the roof by hand.';
+          renderAll();
+          return;
+        }
+        var d = res.j;
+        s.context = d.neighbors || [];
+        if (d.polygon) {
+          r.mode = 'trace';
+          r.trace = d.polygon.map(function (p) { return [roundTo(p[0], 7), roundTo(p[1], 7)]; });
+          if (d.storeys && !toNum(r.storeys)) { r.storeys = String(d.storeys); }
+          clearErr('trace');
+        }
+        r.detectMsg = (d.polygon ? 'Found: ' + fmt(d.area_m2, 0) + ' m² roof' + (d.storeys ? ', about ' + d.storeys + ' floors' : '') +
+          (s.context.length ? ', ' + s.context.length + ' buildings around it. ' : '. ') : '') + d.note;
+        renderAll();
+        if (d.polygon && traceMap && window.L) { traceMap.fitBounds(L.polygon(r.trace).getBounds(), { padding: [30, 30], maxZoom: 19 }); }
+      });
   }
 
   function searchFake() {
@@ -734,6 +782,7 @@
       return;
     }
     if (el.hasAttribute('data-search')) { searchFake(); return; }
+    if (el.hasAttribute('data-detect')) { detectBuilding(); return; }
     if (el.hasAttribute('data-undo')) {
       state.roof.trace.pop();
       clearErr('trace');
