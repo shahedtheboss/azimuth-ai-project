@@ -218,6 +218,28 @@ This log is your proof that you checked, found problems and fixed them.
 - **Impact on results:** None (usability).
 - **Lesson learned:** Embedded 3D/maps on long pages must not capture the scroll wheel by default.
 
+## E-017 · 🐛 Bug · Chatbot hung for over a minute (busy Gemini model)
+- **Date:** 2026-12-09
+- **Where:** `api/ai.py`
+- **Symptom:** `/api/assistant` did not answer within 60 s.
+- **How we found it:** A direct one-line Gemini call returned `503 UNAVAILABLE: This model is currently experiencing high
+  demand`; the SDK's default retries kept waiting. `gemini-flash-latest` and `gemini-3.8-flash` timed out,
+  `gemini-2.5-flash` was retired (404) for this key, `gemini-3.5-flash` answered in 1.5 s.
+- **Fix:** 25 s time limit and one attempt per model; on 404/429/5xx/timeout, move to the next model
+  (`gemini-3.5-flash` → `gemini-flash-latest` → `gemini-3.8-flash` → `gemini-3.5-flash-lite`). Default model `gemini-3.5-flash`.
+- **Tested:** Two questions answered in ~5 s each with engine numbers (tools used: get_design_section, run_what_if).
+- **Lesson learned:** Every call to an outside service needs a time limit and a plan B.
+
+## E-018 · 📊 Data · OpenStreetMap servers slow or broken
+- **Date:** 2026-12-09
+- **Where:** `api/site.py`
+- **Symptom:** The main Overpass server took 26–60 s or timed out; two mirrors answered with an HTML error page
+  ("open64: No such file ... osm3s_osm_base") instead of data.
+- **Fix:** Try the servers in turn, accept only JSON answers, 45 s limit each; if no building is found, fall back to
+  Gemini tracing the roof on the satellite image. The wizard says detection can take up to a minute.
+- **Impact on results:** None; slow detection only.
+- **Lesson learned:** Free public APIs are best-effort. Validate the response type, not just the HTTP status.
+
 ---
 
 ## Template (copy for the next error)

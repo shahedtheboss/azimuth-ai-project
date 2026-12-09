@@ -22,7 +22,7 @@ from .electrical import (AC_4CORE_CU_AMPACITY_A, PV_CABLE_AMPACITY_A, ac3_curren
 from .energy import annual_poa_kwh_m2, inverter_ac, load_weather, simulate_dc_power
 from .finance import (PRICES, TouTariff, annual_bill, build_boq, irr, lcoe, npv, payback_years,
                       project_cashflows)
-from .layout import fit_panels
+from .layout import fit_panels, fit_panels_polygon, latlon_to_xy, polygon_area, polygon_centroid
 from .load import LOCAL_TZ, balance_summary, energy_balance, factory_load_kw, scale_to_monthly_bills
 from .storage import Battery, backup_summary, genset_fuel_l, outage_schedule, simulate_backup
 
@@ -114,6 +114,21 @@ def run_design(user_input=None):
     if len(inp["monthly_kwh"]) != 12:
         raise ValueError("monthly_kwh must have 12 numbers (January to December)")
 
+    # Real roof outline (from the map / OpenStreetMap / AI detection) -> local metres around its centre.
+    poly = inp.get("roof_polygon") or None
+    origin, poly_xy, context_xy = None, None, []
+    if poly:
+        if len(poly) < 3:
+            raise ValueError("roof_polygon needs at least 3 corners")
+        origin = polygon_centroid(poly)
+        poly_xy = latlon_to_xy(poly, *origin)
+        xs, ys = [p[0] for p in poly_xy], [p[1] for p in poly_xy]
+        roof["width_ew_m"], roof["length_ns_m"] = round(max(xs) - min(xs), 2), round(max(ys) - min(ys), 2)
+        for b in inp.get("context_buildings") or []:
+            if len(b.get("polygon") or []) >= 3:
+                context_xy.append({"polygon_xy": [[round(x, 2), round(y, 2)] for x, y in latlon_to_xy(b["polygon"], *origin)],
+                                   "height_m": float(b.get("height_m") or 6.0)})
+
     weather = _weather(lat, lon)
     index = weather.index
     load = scale_to_monthly_bills(factory_load_kw(index, sum(inp["monthly_kwh"])), inp["monthly_kwh"])
@@ -125,8 +140,11 @@ def run_design(user_input=None):
     # ---- Tilt table (Lesson 4) ----
     tilt_rows, per_tilt = [], {}
     for tilt in inp["tilts"]:
-        lay = fit_panels(roof["length_ns_m"], roof["width_ew_m"], PANEL, tilt, lat, lon,
-                         edge_setback_m=roof["setback_m"])
+        if poly_xy:
+            lay = fit_panels_polygon(poly_xy, PANEL, tilt, lat, lon, edge_setback_m=roof["setback_m"])
+        else:
+            lay = fit_panels(roof["length_ns_m"], roof["width_ew_m"], PANEL, tilt, lat, lon,
+                             edge_setback_m=roof["setback_m"])
         n = lay.panel_count
         kwp = n * PANEL.pmax_w / 1000
         if n == 0:
@@ -231,11 +249,17 @@ def run_design(user_input=None):
         "inputs": {k: v for k, v in inp.items()},
         "site": {"lat": lat, "lon": lon, "weather_source": "PVGIS TMY (PVGIS-ERA5)",
                  "ghi_kwh_m2": _f(weather["ghi"].sum() / 1000, 0), "temp_mean_c": _f(weather["temp_air"].mean(), 1),
-                 "roof": roof, "roof_area_m2": _f(roof["length_ns_m"] * roof["width_ew_m"], 1)},
+                 "roof": roof,
+                 "roof_area_m2": _f(polygon_area(poly_xy) if poly_xy else roof["length_ns_m"] * roof["width_ew_m"], 1),
+                 "origin": list(origin) if origin else None,
+                 "roof_polygon_xy": [[round(x, 2), round(y, 2)] for x, y in poly_xy] if poly_xy else None,
+                 "context_xy": context_xy},
         "panel": asdict(PANEL),
         "layout": {"tilt": best["tilt"], "rows": d["lay"].rows, "per_row": d["lay"].panels_per_row,
                    "panels": d["lay"].panel_count, "panels_used": sd.panels_used, "kwp": _f(best["kwp"], 2),
-                   "pitch_m": _f(d["lay"].pitch_m, 2), "gcr": _f(d["lay"].gcr, 3)},
+                   "pitch_m": _f(d["lay"].pitch_m, 2), "gcr": _f(d["lay"].gcr, 3),
+                   "panels_xy": [[round(x, 2), round(y, 2)] for x, y in d["lay"].panels_xy[:sd.panels_used]]
+                   if hasattr(d["lay"], "panels_xy") else None},
         "tilt_table": [{k: (_f(v, 2) if isinstance(v, float) else v) for k, v in r.items()} for r in tilt_rows],
         "energy": {"annual_kwh": _f(best["annual_kwh"], 0), "specific_kwh_kwp": _f(best["annual_kwh"] / best["kwp"], 0),
                    "poa_kwh_m2": _f(poa, 0), "performance_ratio": _f(best["annual_kwh"] / (poa * best["kwp"]), 3),

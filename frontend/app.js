@@ -164,7 +164,34 @@
   }
 
   // Layout tab: the real layout from the engine. North up; rows stack north–south, panels side by side east–west.
+  // Real roof outline from the map: draw the polygon and every panel where the engine placed it (north up).
+  function polygonPlanSvg() {
+    var poly = D.site.roof_polygon_xy, L = D.layout, P = D.panel, pts = L.panels_xy || [];
+    var xs = poly.map(function (p) { return p[0]; }), ys = poly.map(function (p) { return p[1]; });
+    var minX = Math.min.apply(null, xs), maxX = Math.max.apply(null, xs), minY = Math.min.apply(null, ys), maxY = Math.max.apply(null, ys);
+    var k = roofScale(maxX - minX, maxY - minY, 460, 330), x0 = 60, y0 = 30;
+    function X(x) { return x0 + (x - minX) * k; }
+    function Y(y) { return y0 + (maxY - y) * k; }
+    var foot = P.length_m * Math.cos(L.tilt * DEG) * k, pw = P.width_m * k, arr = uid('arr');
+    var path = poly.map(function (p, i) { return (i ? 'L' : 'M') + n2(X(p[0])) + ' ' + n2(Y(p[1])); }).join(' ') + ' Z';
+    var panels = pts.map(function (p) {
+      var x = X(p[0]) - pw / 2, y = Y(p[1]) - foot / 2;
+      return '<rect class="panel" x="' + n2(x) + '" y="' + n2(y) + '" width="' + n2(pw) + '" height="' + n2(foot) + '"></rect>';
+    }).join('');
+    var w = (maxX - minX) * k, h = (maxY - minY) * k;
+    return '' +
+      '<svg class="svg-plan" viewBox="0 0 ' + (x0 + w + 110).toFixed(0) + ' ' + (y0 + h + 50).toFixed(0) +
+        '" role="img" aria-label="Roof outline from the map with ' + pts.length + ' panels">' +
+        '<defs>' + arrowMarker(arr) + '</defs>' +
+        '<path class="roof" d="' + path + '"></path>' + panels +
+        hDim(x0, x0 + w, y0 + h + 26, n2(maxX - minX) + ' m', arr) +
+        vDim(x0 + w + 24, y0, y0 + h, n2(maxY - minY) + ' m', arr) +
+        northArrow(22, y0 + 18, y0 + 72) +
+      '</svg>';
+  }
+
   function layoutPlanSvg() {
+    if (D.site.roof_polygon_xy && D.layout.panels_xy) { return polygonPlanSvg(); }
     var r = D.site.roof, L = D.layout, P = D.panel;
     var k = roofScale(r.width_ew_m, r.length_ns_m, 460, 330);
     var x0 = 60, y0 = 30, w = r.width_ew_m * k, h = r.length_ns_m * k, sb = r.setback_m * k;

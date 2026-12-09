@@ -69,3 +69,14 @@ def test_ai_not_configured_returns_503(monkeypatch):
     c = TestClient(app)
     r = c.post("/api/assistant", json={"question": "Why 10°?", "design": {}})
     assert r.status_code == 503
+
+
+def test_polygon_roof_matches_rectangle():
+    """A 40 m x 25 m roof given as a map outline must give the same design as the rectangle."""
+    import math
+    lat0, lon0 = 23.81, 90.41
+    dlat, dlon = 20 / 110540, 12.5 / (111320 * math.cos(math.radians(lat0)))
+    poly = [[lat0 - dlat, lon0 - dlon], [lat0 - dlat, lon0 + dlon], [lat0 + dlat, lon0 + dlon], [lat0 + dlat, lon0 - dlon]]
+    r = run_design({"lat": lat0, "lon": lon0, "roof_polygon": poly, "tilts": [10], "batteries_kwh": [0]})
+    assert r["layout"]["panels"] == 247 and len(r["layout"]["panels_xy"]) == 247
+    assert abs(r["site"]["roof_area_m2"] - 1000) < 1

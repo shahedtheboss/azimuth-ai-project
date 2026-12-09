@@ -18,7 +18,10 @@ from google.genai import errors, types
 
 from solar_designer.design import run_design
 
-MODEL = os.environ.get("GEMINI_MODEL", "gemini-flash-latest")
+MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash")
+# If a model is overloaded or unavailable, try the next one (all checked against this key's model list, 9 Dec 2026).
+FALLBACK_MODELS = ["gemini-3.5-flash", "gemini-flash-latest", "gemini-3.8-flash", "gemini-3.5-flash-lite"]
+TIMEOUT_MS = 25_000
 MAX_TOOL_ROUNDS = 6
 
 _client = None
@@ -42,21 +45,39 @@ def _get_client():
         key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
         if not key:
             raise AINotConfigured("no Gemini key: set GEMINI_API_KEY before starting the server")
-        _client = genai.Client(api_key=key)
+        # One attempt per model with a time limit: a busy model fails fast and we move to the next one
+        # (the SDK's default retries made a busy model hang for over a minute, ERRORS.md E-017).
+        _client = genai.Client(api_key=key, http_options=types.HttpOptions(
+            timeout=TIMEOUT_MS, retry_options=types.HttpRetryOptions(attempts=1)))
     return _client
 
 
 def _generate(contents, config):
-    try:
-        return _get_client().models.generate_content(model=MODEL, contents=contents, config=config)
-    except errors.ClientError as e:
-        if e.code == 429:
-            raise AIRateLimited(str(e))
-        if e.code in (400, 401, 403) and "key" in str(e).lower():
-            raise AINotConfigured(f"Gemini rejected the API key ({e.code})")
-        raise AIServiceError(f"Gemini request failed ({e.code})")
-    except errors.APIError as e:
-        raise AIServiceError(f"Gemini service error ({getattr(e, 'code', '?')})")
+    models = [MODEL] + [m for m in FALLBACK_MODELS if m != MODEL]
+    last = None
+    for model in models:
+        try:
+            return _get_client().models.generate_content(model=model, contents=contents, config=config)
+        except errors.ClientError as e:
+            if e.code in (400, 401, 403) and "key" in str(e).lower():
+                raise AINotConfigured(f"Gemini rejected the API key ({e.code})")
+            if e.code in (404, 429):          # model retired / quota for this model: try the next model
+                last = e
+                continue
+            raise AIServiceError(f"Gemini request failed ({e.code})")
+        except errors.ServerError as e:       # 500/503/504: overloaded or timed out, try the next model
+            last = e
+            continue
+        except errors.APIError as e:
+            raise AIServiceError(f"Gemini service error ({getattr(e, 'code', '?')})")
+        except Exception as e:                # network timeout
+            if "timeout" in type(e).__name__.lower() or "timed out" in str(e).lower():
+                last = e
+                continue
+            raise
+    if getattr(last, "code", None) == 429:
+        raise AIRateLimited(str(last))
+    raise AIServiceError("All Gemini models are busy right now. Please try again in a minute.")
 
 
 # ---------------------------------------------------------------------------------------------------------

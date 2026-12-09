@@ -12,7 +12,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from api import ai
+from api import ai, site
 from solar_designer.design import DEFAULTS, run_design
 
 FRONTEND = Path(__file__).resolve().parent.parent / "frontend"
@@ -37,6 +37,8 @@ class DesignRequest(BaseModel):
     backup_hours: int = Field(2, ge=0, le=12)
     genset_kw: float = Field(200.0, ge=0)
     storeys: int = Field(2, ge=1, le=60, description="Building height in storeys (used by the 3D view)")
+    roof_polygon: list[list[float]] | None = Field(None, description="Roof outline [[lat, lon], ...] from the map")
+    context_buildings: list[dict] | None = Field(None, max_length=120, description="Neighbouring buildings for 3D")
     tilts: list[int] = Field(DEFAULTS["tilts"], min_length=1, max_length=10)
     batteries_kwh: list[float] = Field(DEFAULTS["batteries_kwh"], min_length=1, max_length=5)
 
@@ -90,6 +92,17 @@ def _ai_errors(fn):
 def assistant(req: AskRequest):
     """Ask Azimuth: Gemini answers about the given design, using engine tools for every number."""
     return _ai_errors(lambda: ai.ask(req.question, req.design, req.history))
+
+
+class SiteRequest(BaseModel):
+    lat: float = Field(ge=-60, le=70)
+    lon: float = Field(ge=-180, le=180)
+
+
+@app.post("/api/site")
+def detect_site(req: SiteRequest):
+    """Find the building at the pin (OpenStreetMap, else Gemini on satellite imagery) and its neighbours."""
+    return _ai_errors(lambda: site.detect(req.lat, req.lon))
 
 
 @app.post("/api/read-bill")

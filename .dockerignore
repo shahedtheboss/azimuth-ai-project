@@ -7,3 +7,5 @@ lessons
 tests
 docs
 __pycache__
+.env
+api/.env

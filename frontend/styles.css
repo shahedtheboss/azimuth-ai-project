@@ -1199,3 +1199,7 @@ html.is-theming, html.is-theming *, html.is-theming *::before, html.is-theming *
 @media (prefers-reduced-motion: reduce) {
   html.is-theming, html.is-theming * { transition: none !important; }
 }
+
+/* Wizard: detect building from the map */
+.wiz-detect { margin: 14px 0 6px; display: grid; gap: 6px; }
+.wiz-detect .btn { justify-self: start; }

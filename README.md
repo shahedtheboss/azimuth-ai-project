@@ -18,7 +18,7 @@ Without the server (e.g. GitHub Pages) the website shows a built-in sample desig
 ### AI features (optional)
 Set a Google Gemini API key **before** starting the server, then restart it:
 ```bash
-export GEMINI_API_KEY=...           # from https://aistudio.google.com/apikey
+export GEMINI_API_KEY=...           # from https://aistudio.google.com/apikey  (or put it in api/.env)
 .venv/bin/uvicorn api.main:app --port 8000
 ```
 - **Ask Azimuth** (chat panel): Gemini answers about the current design. It has no solar numbers of its own: it calls
@@ -26,7 +26,15 @@ export GEMINI_API_KEY=...           # from https://aistudio.google.com/apikey
   "What if" answers include an **Open this design** button.
 - **Bill reading** (wizard, step 3): upload a bill photo or PDF; Gemini reads the monthly kWh and fills the table for you to check.
 - Without a key, both fall back: the chat answers from the design's numbers, and bills are typed by hand.
-- Model: `gemini-flash-latest` by default; set `GEMINI_MODEL` to use another Gemini model.
+- Model: `gemini-3.5-flash` by default (falls back to other Gemini models when busy); set `GEMINI_MODEL` to change it.
+
+### Detect the building from the map (3D generator)
+In the wizard's **Roof** step press **Detect building from map**. The server (`api/site.py`) looks up the building
+under your pin in **OpenStreetMap** (outline and floors where mapped, plus the buildings around it). If there is none,
+**Gemini** traces the roof on the **Esri satellite image**. The engine then fits south-facing panel rows inside the
+real roof outline, and the **client view** rebuilds the site in 3D: the real footprint, the panels, neighbouring
+buildings (which can cast shadows) and satellite imagery on the ground. Detection can take up to a minute.
+Shading from neighbours is shown in 3D but not yet included in the energy numbers.
 
 ### Client view (3D)
 `http://localhost:8000/client.html` (or **View in 3D** / **Client view** buttons in the app): a plain-language page for the
